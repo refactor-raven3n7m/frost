@@ -1,42 +1,22 @@
 #![cfg(feature = "serde")]
 
-use std::collections::HashMap;
+mod helpers;
 
-use frost_core::{
-    frost::keys::{SigningShare, VerifyingShare},
-    Ciphersuite, Group,
-};
 use frost_ristretto255::{
     keys::{
         dkg::{round1, round2},
-        KeyPackage, PublicKeyPackage, SecretShare, VerifiableSecretSharingCommitment,
+        KeyPackage, PublicKeyPackage, SecretShare,
     },
-    round1::{NonceCommitment, SigningCommitments},
-    round2::{SignatureResponse, SignatureShare},
-    Signature, SigningPackage, VerifyingKey,
+    round1::SigningCommitments,
+    round2::SignatureShare,
+    SigningPackage,
 };
 
-type C = frost_ristretto255::Ristretto255Sha512;
-
-fn build_sample_signing_commitments() -> SigningCommitments {
-    let element1 = <C as Ciphersuite>::Group::generator();
-    let element2 = element1 + element1;
-    let serialized_element1 = <C as Ciphersuite>::Group::serialize(&element1);
-    let serialized_element2 = <C as Ciphersuite>::Group::serialize(&element2);
-    let hiding_nonce_commitment = NonceCommitment::from_bytes(serialized_element1).unwrap();
-    let binding_nonce_commitment = NonceCommitment::from_bytes(serialized_element2).unwrap();
-    let identifier = 42u16.try_into().unwrap();
-
-    SigningCommitments::new(
-        identifier,
-        hiding_nonce_commitment,
-        binding_nonce_commitment,
-    )
-}
+use helpers::samples;
 
 #[test]
 fn check_signing_commitments_serialization() {
-    let commitments = build_sample_signing_commitments();
+    let commitments = samples::signing_commitments();
 
     let json = serde_json::to_string_pretty(&commitments).unwrap();
     println!("{}", json);
@@ -61,7 +41,7 @@ fn check_signing_commitments_serialization() {
       "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
       "hiding": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
       "binding": "6a493210f7499cd17fecb510ae0cea23a110e8d5b901f8acadd3095c73a3b919",
-      "ciphersuite": "FROST(Ed25519, SHA-512)"
+      "ciphersuite": "FROST(Wrong, SHA-512)"
     }"#;
     assert!(serde_json::from_str::<SigningCommitments>(invalid_json).is_err());
 
@@ -100,10 +80,7 @@ fn check_signing_commitments_serialization() {
 
 #[test]
 fn check_signing_package_serialization() {
-    let commitments = build_sample_signing_commitments();
-    let message = "hello world".as_bytes();
-
-    let signing_package = SigningPackage::new(vec![commitments], message);
+    let signing_package = samples::signing_package();
 
     let json = serde_json::to_string_pretty(&signing_package).unwrap();
     println!("{}", json);
@@ -193,15 +170,7 @@ fn check_signing_package_serialization() {
 
 #[test]
 fn check_signature_share_serialization() {
-    let identifier = 42u16.try_into().unwrap();
-    let serialized_scalar =
-        hex::decode("a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let signature_response = SignatureResponse::from_bytes(serialized_scalar).unwrap();
-
-    let signature_share = SignatureShare::new(identifier, signature_response);
+    let signature_share = samples::signature_share();
 
     let json = serde_json::to_string_pretty(&signature_share).unwrap();
     println!("{}", json);
@@ -211,7 +180,7 @@ fn check_signature_share_serialization() {
 
     let json = r#"{
       "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-      "signature": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+      "signature": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
       "ciphersuite": "FROST(ristretto255, SHA-512)"
     }"#;
     let decoded_commitments: SignatureShare = serde_json::from_str(json).unwrap();
@@ -223,7 +192,7 @@ fn check_signature_share_serialization() {
     // Invalid identifier
     let invalid_json = r#"{
         "identifier": "0000000000000000000000000000000000000000000000000000000000000000",
-        "signature": "e660b88149e1dd06d7cace3c5ee32a71b4b718e2719583630ba916579fe8320d",
+        "signature": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<SignatureShare>(invalid_json).is_err());
@@ -231,7 +200,7 @@ fn check_signature_share_serialization() {
     // Invalid field
     let invalid_json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "foo": "e660b88149e1dd06d7cace3c5ee32a71b4b718e2719583630ba916579fe8320d",
+        "foo": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<SignatureShare>(invalid_json).is_err());
@@ -246,7 +215,7 @@ fn check_signature_share_serialization() {
     // Extra field
     let invalid_json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "signature": "e660b88149e1dd06d7cace3c5ee32a71b4b718e2719583630ba916579fe8320d",
+        "signature": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "extra": 1,
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
@@ -255,22 +224,7 @@ fn check_signature_share_serialization() {
 
 #[test]
 fn check_secret_share_serialization() {
-    let identifier = 42u16.try_into().unwrap();
-    let serialized_scalar =
-        hex::decode("a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let serialized_element =
-        hex::decode("e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let signing_share = SigningShare::from_bytes(serialized_scalar).unwrap();
-    let vss_commitment =
-        VerifiableSecretSharingCommitment::deserialize(vec![serialized_element]).unwrap();
-
-    let secret_share = SecretShare::new(identifier, signing_share, vss_commitment);
+    let secret_share = samples::secret_share();
 
     let json = serde_json::to_string_pretty(&secret_share).unwrap();
     println!("{}", json);
@@ -280,7 +234,7 @@ fn check_secret_share_serialization() {
 
     let json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "value": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "value": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
@@ -295,7 +249,7 @@ fn check_secret_share_serialization() {
     // Invalid identifier
     let invalid_json = r#"{
         "identifier": "0000000000000000000000000000000000000000000000000000000000000000",
-        "value": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "value": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
@@ -306,7 +260,7 @@ fn check_secret_share_serialization() {
     // Invalid field
     let invalid_json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "foo": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "foo": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
@@ -327,7 +281,7 @@ fn check_secret_share_serialization() {
     // Extra field
     let invalid_json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "value": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "value": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
@@ -339,22 +293,7 @@ fn check_secret_share_serialization() {
 
 #[test]
 fn check_key_package_serialization() {
-    let identifier = 42u16.try_into().unwrap();
-    let serialized_scalar =
-        hex::decode("a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let serialized_element =
-        hex::decode("e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let signing_share = SigningShare::from_bytes(serialized_scalar).unwrap();
-    let verifying_share = VerifyingShare::from_bytes(serialized_element).unwrap();
-    let verifying_key = VerifyingKey::from_bytes(serialized_element).unwrap();
-
-    let key_package = KeyPackage::new(identifier, signing_share, verifying_share, verifying_key);
+    let key_package = samples::key_package();
 
     let json = serde_json::to_string_pretty(&key_package).unwrap();
     println!("{}", json);
@@ -364,7 +303,7 @@ fn check_key_package_serialization() {
 
     let json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "group_public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
@@ -378,7 +317,7 @@ fn check_key_package_serialization() {
     // Invalid identifier
     let invalid_json = r#"{
         "identifier": "0000000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "group_public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
@@ -388,7 +327,7 @@ fn check_key_package_serialization() {
     // Invalid field
     let invalid_json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "foo": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "foo": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "group_public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
@@ -407,7 +346,7 @@ fn check_key_package_serialization() {
     // Extra field
     let invalid_json = r#"{
         "identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "group_public": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76",
         "extra_field": 1,
@@ -418,19 +357,7 @@ fn check_key_package_serialization() {
 
 #[test]
 fn check_public_key_package_serialization() {
-    let identifier = 42u16.try_into().unwrap();
-    let serialized_element =
-        hex::decode("e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let verifying_share = VerifyingShare::from_bytes(serialized_element).unwrap();
-    let verifying_key = VerifyingKey::from_bytes(serialized_element).unwrap();
-
-    let public_key_package = PublicKeyPackage::new(
-        HashMap::from([(identifier, verifying_share)]),
-        verifying_key,
-    );
+    let public_key_package = samples::public_key_package();
 
     let json = serde_json::to_string_pretty(&public_key_package).unwrap();
     println!("{}", json);
@@ -494,29 +421,7 @@ fn check_public_key_package_serialization() {
 
 #[test]
 fn check_round1_package_serialization() {
-    let identifier = 42u16.try_into().unwrap();
-    let serialized_scalar: [u8; 32] =
-        hex::decode("a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let serialized_element: [u8; 32] =
-        hex::decode("e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let serialized_signature: [u8; 64] = serialized_element
-        .iter()
-        .chain(serialized_scalar.iter())
-        .cloned()
-        .collect::<Vec<u8>>()
-        .try_into()
-        .unwrap();
-    let vss_commitment =
-        VerifiableSecretSharingCommitment::deserialize(vec![serialized_element]).unwrap();
-    let signature = Signature::from_bytes(serialized_signature).unwrap();
-
-    let round1_package = round1::Package::new(identifier, vss_commitment, signature);
+    let round1_package = samples::round1_package();
 
     let json = serde_json::to_string_pretty(&round1_package).unwrap();
     println!("{}", json);
@@ -529,7 +434,7 @@ fn check_round1_package_serialization() {
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
-        "proof_of_knowledge": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "proof_of_knowledge": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     let decoded_round1_package: round1::Package = serde_json::from_str(json).unwrap();
@@ -544,7 +449,7 @@ fn check_round1_package_serialization() {
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
-        "proof_of_knowledge": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "proof_of_knowledge": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<round1::Package>(invalid_json).is_err());
@@ -555,7 +460,7 @@ fn check_round1_package_serialization() {
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
-        "foo": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "foo": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<round1::Package>(invalid_json).is_err());
@@ -576,7 +481,7 @@ fn check_round1_package_serialization() {
         "commitment": [
           "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76"
         ],
-        "proof_of_knowledge": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "proof_of_knowledge": "e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "extra": 1,
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
@@ -585,15 +490,7 @@ fn check_round1_package_serialization() {
 
 #[test]
 fn check_round2_package_serialization() {
-    let identifier = 42u16.try_into().unwrap();
-    let serialized_scalar: [u8; 32] =
-        hex::decode("a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let signing_share = SigningShare::from_bytes(serialized_scalar).unwrap();
-
-    let round2_package = round2::Package::new(identifier, identifier, signing_share);
+    let round2_package = samples::round2_package();
 
     let json = serde_json::to_string_pretty(&round2_package).unwrap();
     println!("{}", json);
@@ -604,7 +501,7 @@ fn check_round2_package_serialization() {
     let json = r#"{
         "sender_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
         "receiver_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     let decoded_round2_package: round2::Package = serde_json::from_str(json).unwrap();
@@ -617,7 +514,7 @@ fn check_round2_package_serialization() {
     let invalid_json = r#"{
         "sender_identifier": "0000000000000000000000000000000000000000000000000000000000000000",
         "receiver_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<round2::Package>(invalid_json).is_err());
@@ -626,7 +523,7 @@ fn check_round2_package_serialization() {
     let invalid_json = r#"{
         "sender_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
         "foo": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<round2::Package>(invalid_json).is_err());
@@ -634,7 +531,7 @@ fn check_round2_package_serialization() {
     // Missing field
     let invalid_json = r#"{
         "sender_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
     assert!(serde_json::from_str::<round2::Package>(invalid_json).is_err());
@@ -643,7 +540,7 @@ fn check_round2_package_serialization() {
     let invalid_json = r#"{
         "sender_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
         "receiver_identifier": "2a00000000000000000000000000000000000000000000000000000000000000",
-        "secret_share": "a0bdb9f6bf7b44c092dc285e66ee0484bce85c2d83babe03442510ab37603b0f",
+        "secret_share": "498d4e9311420c903913a56c94a694b8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0a",
         "extra": 1,
         "ciphersuite": "FROST(ristretto255, SHA-512)"
       }"#;
